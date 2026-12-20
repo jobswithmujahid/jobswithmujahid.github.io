@@ -1,3 +1,4 @@
+import fs from "node:fs";
 const URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const KEY = process.env.SUPABASE_SECRET_KEY || "";
 if (!URL || !KEY) { console.error("Missing SUPABASE_URL or SUPABASE_SECRET_KEY"); process.exit(1); }
@@ -99,6 +100,35 @@ try {
   companies = (await getAll("companies", "name,logo_url,careers_url", "active=eq.true&order=name.asc"))
     .map(c => ({ name: c.name, logo: c.logo_url || KNOWN_LOGOS[c.name] || "", url: c.careers_url || "" }));
 } catch (e) { console.warn("Companies table not readable, continuing without it:", e.message); }
+// ---- copy logos that live elsewhere (e.g. Supabase Storage) into this repo, so visitors load them from GitHub ----
+async function syncLogos(list) {
+  fs.mkdirSync("logos", { recursive: true });
+  let src = {};
+  try { src = JSON.parse(fs.readFileSync("logos/_sources.json", "utf8")); } catch {}
+  const EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg", "image/gif": "gif" };
+  for (const c of list) {
+    if (!/^https?:\/\//i.test(c.logo)) continue;
+    const slug = String(c.name).toLowerCase().replace(/\(.*?\)/g, "").replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "company";
+    const existing = fs.readdirSync("logos").find(f => f.startsWith(slug + "."));
+    if (existing && src[slug] === c.logo) { c.logo = "logos/" + existing; continue; }
+    try {
+      const r = await fetch(c.logo);
+      const ext = EXT[(r.headers.get("content-type") || "").split(";")[0].trim()];
+      if (!r.ok || !ext) throw new Error("status " + r.status + (ext ? "" : ", not an image"));
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > 400000) throw new Error("file is over 400 KB");
+      if (existing && !existing.endsWith("." + ext)) fs.unlinkSync("logos/" + existing);
+      fs.writeFileSync(`logos/${slug}.${ext}`, buf);
+      src[slug] = c.logo; c.logo = `logos/${slug}.${ext}`;
+    } catch (e) {
+      console.warn("Logo copy failed for", c.name, "-", e.message);
+      if (existing) c.logo = "logos/" + existing;   // keep the older copy; otherwise the original link stays
+    }
+  }
+  fs.writeFileSync("logos/_sources.json", JSON.stringify(src));
+}
+await syncLogos(companies);
+
 const canon = new Map(companies.map(c => [nkey(c.name), c.name]));
 
 // same company + same title + same link = one listing (different link or ID = a different job)
@@ -125,7 +155,6 @@ for (const { rep: j, n } of groups.values()) {
   if (j.description) shards[fnv(j.job_key) % SHARDS][j.job_key] = j.description;
 }
 
-const fs = await import("node:fs");
 fs.mkdirSync("d", { recursive: true });
 shards.forEach((s, i) => fs.writeFileSync(`d/${i}.json`, JSON.stringify(s)));
 fs.writeFileSync("jobs.json", JSON.stringify({ updated: new Date().toISOString(), companies, jobs }));
