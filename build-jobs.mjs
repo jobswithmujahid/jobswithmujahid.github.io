@@ -95,11 +95,15 @@ try {
 if (rows.length === 0) { console.log("No active jobs found. Keeping the old files."); process.exit(0); }
 
 const KNOWN_LOGOS = {"Alfanar": "logo-alfanar.png", "Jac Rijk Al-Rushaid": "logo-jac-rijk.png", "EPSA": "logo-epsa.png", "ABIS (Al Barrak Industrial Services)": "logo-abis.png", "Bechtel": "logo-bechtel.png", "Saipem": "logo-saipem.png", "Maaden": "logo-maaden.png", "Saudi Aramco": "logo-aramco.png", "SABIC": "logo-sabic.png", "Red Sea Global": "logo-redsea.png", "Worley": "logo-worley.png", "AMAK": "logo-amak.png", "Nesma & Partners": "logo-nesma.png", "Tamimi": "logo-tamimi.png", "Darkstone": "logo-darkstone.png", "Almarai": "logo-almarai.png", "Bahri": "logo-bahri.png", "BAFCO": "logo-bafco.png", "Careem": "logo-careem.png", "AMHEC": "logo-amhec.png", "Yamama Cement": "logo-yamama.png", "AL-AYUNI Investment & Contracting Co.": "logo-al-ayuni.png", "Arabian Construction Company": "logo-arabian-construction.png", "Six Construct": "logo-six-construct.png", "Mubarak Marine": "logo-mubarak-marine.png", "Gulf Drilling International Ltd. (GDI)": "logo-gdi.png", "DOPET": "logo-dopet.png", "SADAFCO": "logo-sadafco.png", "Nakilat SvitzerWijsmuller (NSW)": "logo-nsw.png", "EGA": "logo-ega.png", "Larsen & Toubro": "logo-larsen-toubro.png", "SAPAC": "logo-sapac.png", "NMDC Group": "logo-nmdc.png", "Parsons": "logo-parsons.png", "Galfar Qatar": "logo-galfar.png", "Savola Group": "logo-savola.png", "Al Ain Farms": "logo-al-ain-farms.png", "Milaha": "logo-milaha.png", "JAL International": "logo-jal.png", "SPCC (Southern Province Cement Company)": "logo-spcc.png"};
+const DEFAULT_KW = {"Larsen & Toubro": "lnt, l&t, l and t, larsen, toubro", "Saudi Aramco": "aramco, saudi aramco", "Maaden": "ma'aden, maaden", "ABIS (Al Barrak Industrial Services)": "abis, albarrak, al barrak", "Jac Rijk Al-Rushaid": "jac rijk, rushaid, alrushaid", "Red Sea Global": "rsg, red sea", "Gulf Drilling International Ltd. (GDI)": "gdi, gulf drilling", "Nakilat SvitzerWijsmuller (NSW)": "nsw, nakilat, svitzer", "SPCC (Southern Province Cement Company)": "spcc, southern province cement", "EGA": "emirates global aluminium, ega", "AL-AYUNI Investment & Contracting Co.": "ayuni, alayuni, al ayuni", "Yamama Cement": "yamama, yamamah", "Nesma & Partners": "nesma", "Tamimi": "abdul mohsen al tamimi, al tamimi", "AMAK": "amak, al masane al kobra", "AMHEC": "amhec, arabian machinery", "DOPET": "dopet, doha petroleum", "SADAFCO": "sadafco, saudia dairy", "Arabian Construction Company": "acc, arabian construction", "Al Ain Farms": "al ain farms", "NMDC Group": "nmdc", "DP World": "dpw, dp world", "ACWA Power": "acwa", "Power International Holding": "pih, power international"};
 let companies = [];
-try {
-  companies = (await getAll("companies", "name,logo_url,careers_url", "active=eq.true&order=name.asc"))
-    .map(c => ({ name: c.name, logo: c.logo_url || KNOWN_LOGOS[c.name] || "", url: c.careers_url || "" }));
-} catch (e) { console.warn("Companies table not readable, continuing without it:", e.message); }
+async function loadCompanies() {
+  let rows;
+  try { rows = await getAll("companies", "name,logo_url,careers_url,keywords", "active=eq.true&order=name.asc"); }
+  catch (e) { rows = await getAll("companies", "name,logo_url,careers_url", "active=eq.true&order=name.asc"); }   // keywords column not added yet
+  return rows.map(c => ({ name: c.name, logo: c.logo_url || KNOWN_LOGOS[c.name] || "", url: c.careers_url || "", kw: [DEFAULT_KW[c.name], c.keywords].filter(Boolean).join(", ") }));
+}
+try { companies = await loadCompanies(); } catch (e) { console.warn("Companies table not readable, continuing without it:", e.message); }
 // ---- copy logos that live elsewhere (e.g. Supabase Storage) into this repo, so visitors load them from GitHub ----
 async function syncLogos(list) {
   fs.mkdirSync("logos", { recursive: true });
